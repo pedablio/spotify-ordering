@@ -1,188 +1,46 @@
-import axios from 'axios'
-import delay from 'delay'
-import lodash from 'lodash'
-import cliProgress from 'cli-progress'
-import { jobStore } from '../services/JobStore'
-import { wsManager } from '../services/WebSocketManager'
-import type { Track } from '../types/track'
-import { trySave } from '../utils/spotify'
+import { runStore } from '../services/RunStore'
+import { describeError } from '../utils/errors'
+import { likedTracksToResave } from '../utils/sort'
 
-const apiUrl = 'https://api.spotify.com/v1'
+import type { SpotifyClient } from '../services/spotify'
+import type { RunItem } from '../types/run'
 
-export async function processLikedTracks(jobId: string): Promise<void> {
-  console.log(`\n=== Starting Liked Tracks Job ${jobId} ===`)
+export const LIKED_ID = 'liked'
 
-  const job = jobStore.getJob(jobId)
-  if (!job) {
-    console.error(`Job ${jobId} not found`)
-    return
-  }
+export const likedConfig = {
+  // Liked Songs is ordered by the time each track was saved, so saves are spaced out to land in a definite order.
+  saveSpacingMs: 2000,
+}
 
-  jobStore.updateStatus(jobId, 'running')
-  wsManager.broadcast(jobId, {
-    type: 'status',
-    jobId,
-    data: { status: 'running' },
-  })
+export async function processLiked(runId: string, spotify: SpotifyClient): Promise<void> {
+  const update = (patch: Partial<RunItem>) => runStore.update(runId, LIKED_ID, patch)
 
   try {
-    let { token, refresh } = job.config
+    update({ status: 'checking' })
+    const library = await spotify.getLikedTracks((current, total) => update({ total, progress: { current, total } }))
+    const pending = likedTracksToResave(library)
 
-    // PHASE 1: Fetch all liked tracks
-    console.log('Phase 1: Fetching liked tracks...')
-    jobStore.updateProgress(jobId, {
-      current: 0,
-      total: 1,
-      percentage: 0,
-      message: 'Buscando músicas curtidas...',
-    })
-    wsManager.broadcast(jobId, {
-      type: 'progress',
-      jobId,
-      data: jobStore.getJob(jobId)!.progress,
-    })
-
-    const { data } = await axios.get(`${apiUrl}/me/tracks?limit=1`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-    const { total } = data
-    const length = Math.ceil(total / 50)
-    const allTracks: Track[] = []
-
-    for (const page of Array.from({ length }, (_, k) => k + 1)) {
-      const { data } = await axios.get<{ items: any[] }>(`${apiUrl}/me/tracks?limit=50&offset=${(page - 1) * 50}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-
-      allTracks.push(
-        ...data.items.map(obj => ({
-          id: obj.track.id,
-          name: obj.track.name,
-          albumName: obj.track.album.name,
-          date: obj.track.album.release_date,
-        })),
-      )
-
-      const progress = Math.floor((page / length) * 20)
-      jobStore.updateProgress(jobId, {
-        current: page,
-        total: length,
-        percentage: progress,
-        message: `Carregando músicas... ${page}/${length}`,
-      })
-      wsManager.broadcast(jobId, {
-        type: 'progress',
-        jobId,
-        data: jobStore.getJob(jobId)!.progress,
-      })
-    }
-
-    console.log(`Fetched ${allTracks.length} tracks`)
-
-    // PHASE 2: Sort and check if changes needed
-    console.log('Phase 2: Analyzing changes...')
-
-    const tracks = allTracks.map((item, number) => ({ ...item, number }))
-    const sortedTracks = lodash.orderBy(tracks, ['date', 'albumName', 'name'], ['desc', 'asc', 'asc'])
-    const changedIndex = lodash.findLastIndex(sortedTracks, (track, index) => track.number !== index)
-
-    if (changedIndex === -1) {
-      console.log('No changes needed')
-      jobStore.updateStatus(jobId, 'completed')
-      jobStore.setResult(jobId, {
-        success: true,
-        tracksChanged: 0,
-        message: 'Nada foi alterado',
-      })
-      wsManager.broadcast(jobId, {
-        type: 'complete',
-        jobId,
-        data: jobStore.getJob(jobId)!.result!,
-      })
+    if (pending.length === 0) {
+      update({ status: 'same', total: library.length, moved: 0, progress: undefined })
       return
     }
 
-    // PHASE 3: Re-save tracks in correct order
-    console.log(`Phase 3: Reordering ${changedIndex + 1} tracks...`)
-    const changedTracks = sortedTracks.slice(0, changedIndex + 1).reverse()
-
-    const bar = new cliProgress.SingleBar({
-      etaBuffer: changedTracks.length,
-      format: `Curtidas [{bar}] {percentage}% | ETA: {eta_formatted} | {value}/{total} | {duration_formatted}`,
-    })
-
-    bar.start(changedTracks.length, 0)
-
-    let trackNumber = 1
-
-    for (const track of changedTracks) {
-      if (trackNumber % 500 === 0) {
-        console.log('Refreshing token...')
-        const { data } = await axios.post(
-          'https://accounts.spotify.com/api/token',
-          `grant_type=refresh_token&refresh_token=${refresh}`,
-          {
-            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-            auth: {
-              username: process.env.CLIENT_ID!,
-              password: process.env.CLIENT_SECRET!,
-            },
-          },
-        )
-        token = data.access_token
-        refresh = data.refresh_token || refresh
-      }
-
-      await trySave(token!, track.id)
-      await delay(2000)
-
-      bar.increment()
-
-      const percentage = 20 + Math.floor((trackNumber / changedTracks.length) * 80)
-      jobStore.updateProgress(jobId, {
-        current: trackNumber,
-        total: changedTracks.length,
-        percentage,
-        message: `Recurtindo músicas... ${trackNumber}/${changedTracks.length}`,
-      })
-
-      wsManager.broadcast(jobId, {
-        type: 'progress',
-        jobId,
-        data: jobStore.getJob(jobId)!.progress,
-      })
-
-      trackNumber++
+    update({ status: 'reordering', total: library.length, progress: { current: 0, total: pending.length } })
+    for (const [index, track] of pending.entries()) {
+      await spotify.saveTrack(track.id)
+      await Bun.sleep(likedConfig.saveSpacingMs)
+      update({ progress: { current: index + 1, total: pending.length } })
     }
 
-    bar.stop()
+    const stillPending = likedTracksToResave(await spotify.getLikedTracks()).length
+    if (stillPending > 0) {
+      throw new Error(`Ainda há ${stillPending} música(s) fora de ordem depois de salvar de novo. Rode outra vez.`)
+    }
 
-    // PHASE 4: Complete
-    console.log(`\n=== Job ${jobId} Completed: ${changedTracks.length} tracks ===`)
-
-    jobStore.updateStatus(jobId, 'completed')
-    jobStore.setResult(jobId, {
-      success: true,
-      tracksChanged: changedTracks.length,
-      message: `${changedTracks.length} músicas recurtidas`,
-    })
-    wsManager.broadcast(jobId, {
-      type: 'complete',
-      jobId,
-      data: jobStore.getJob(jobId)!.result!,
-    })
-  } catch (err) {
-    console.error(`Job ${jobId} failed:`, err)
-    jobStore.updateStatus(jobId, 'failed')
-    jobStore.setResult(jobId, {
-      success: false,
-      message: 'Erro ao processar',
-      error: err,
-    })
-    wsManager.broadcast(jobId, {
-      type: 'error',
-      jobId,
-      data: jobStore.getJob(jobId)!.result!,
-    })
+    console.log(`✔ Músicas Curtidas: ${pending.length} música(s) salvas de novo`)
+    update({ status: 'changed', total: library.length, moved: pending.length, progress: undefined })
+  } catch (error) {
+    console.error(`✖ Músicas Curtidas: ${describeError(error)}`)
+    update({ status: 'error', message: describeError(error), progress: undefined })
   }
 }

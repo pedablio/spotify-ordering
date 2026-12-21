@@ -1,60 +1,44 @@
-import type { WSMessage } from '../types/jobs'
-
+// Elysia hands each handler a new wrapper object for the same socket, so connections are tracked by `ws.id`.
 interface WebSocketLike {
-  send(data: string | Buffer): void
-  close(): void
+  id: string
+  send(data: string): unknown
 }
 
+/** The open page connections, grouped by the run each one is watching. */
 class WebSocketManager {
-  private connections: Map<string, Set<WebSocketLike>> = new Map()
+  private readonly connections = new Map<string, Map<string, WebSocketLike>>()
 
-  registerConnection(jobId: string, ws: WebSocketLike): void {
-    if (!this.connections.has(jobId)) {
-      this.connections.set(jobId, new Set())
-    }
-
-    this.connections.get(jobId)!.add(ws)
+  register(runId: string, ws: WebSocketLike): void {
+    const watchers = this.connections.get(runId) ?? new Map<string, WebSocketLike>()
+    watchers.set(ws.id, ws)
+    this.connections.set(runId, watchers)
   }
 
-  unregisterConnection(jobId: string, ws: WebSocketLike): void {
-    const jobConnections = this.connections.get(jobId)
-    if (!jobConnections) return
+  unregister(runId: string, ws: WebSocketLike): void {
+    const watchers = this.connections.get(runId)
+    if (!watchers) return
 
-    jobConnections.delete(ws)
-
-    if (jobConnections.size === 0) {
-      this.connections.delete(jobId)
-    }
+    watchers.delete(ws.id)
+    if (watchers.size === 0) this.connections.delete(runId)
   }
 
-  broadcast(jobId: string, message: WSMessage): void {
-    const jobConnections = this.connections.get(jobId)
-    if (!jobConnections || jobConnections.size === 0) {
-      return
-    }
+  broadcast(runId: string, message: unknown): void {
+    const watchers = this.connections.get(runId)
+    if (!watchers) return
 
     const serialized = JSON.stringify(message)
-    let sent = 0
-
-    jobConnections.forEach(ws => {
+    for (const ws of watchers.values()) {
       try {
         ws.send(serialized)
-        sent++
-      } catch (err) {
-        console.error(`Failed to send to WS for job ${jobId}:`, err)
-        jobConnections.delete(ws)
+      } catch (error) {
+        console.error(`Falha ao enviar para o WebSocket da execução ${runId}:`, error)
+        watchers.delete(ws.id)
       }
-    })
+    }
   }
 
-  getConnectionCount(jobId: string): number {
-    return this.connections.get(jobId)?.size || 0
-  }
-
-  getTotalConnections(): number {
-    let total = 0
-    this.connections.forEach(set => (total += set.size))
-    return total
+  count(runId: string): number {
+    return this.connections.get(runId)?.size ?? 0
   }
 }
 

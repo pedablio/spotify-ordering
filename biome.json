@@ -1,0 +1,60 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "assist": {
+    "actions": {
+      "source": {
+        "organizeImports": {
+          "level": "on",
+          "options": {
+            "groups": [
+              [
+                { "source": ":BUN:", "type": false },
+                { "source": ":NODE:", "type": false },
+                { "source": ":PACKAGE:", "type": false }
+              ],
+              ":BLANK_LINE:",
+              { "source": ":ALIAS:", "type": false },
+              ":BLANK_LINE:",
+              { "source": ":PATH:", "type": false },
+              ":BLANK_LINE:"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 120 },
+  "javascript": {
+    "formatter": {
+      "arrowParentheses": "always",
+      "jsxQuoteStyle": "double",
+      "quoteStyle": "single",
+      "semicolons": "asNeeded",
+      "trailingCommas": "all",
+      "bracketSameLine": false
+    }
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "style": { "noNonNullAssertion": "off" },
+      "suspicious": { "noMisleadingCharacterClass": "off" },
+      "performance": { "noAccumulatingSpread": "off" }
+    }
+  },
+  "files": {
+    "includes": [
+      "**/*.ts",
+      "**/*.js",
+      "**/*.mjs",
+      "**/*.cjs",
+      "**/*.json",
+      "**/*.html",
+      "!**/node_modules",
+      "!playlists.json"
+    ],
+    "ignoreUnknown": true
+  }
+}

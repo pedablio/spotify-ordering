@@ -1,260 +1,557 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="pt-BR">
   <head>
     <meta charset="UTF-8" />
-    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
     <title>Spotify Ordering</title>
 
     <style>
-      #playlists > div {
-        display: flex;
-        justify-content: space-between;
-        width: 500px;
+      :root {
+        --paper: #f1f2f7;
+        --ink: #1a1d3a;
+        --muted: #62688a;
+        --line: #d9dce8;
+        --queued: #cdd1e0;
+        --same: #7c84a8;
+        --active: #3d5afe;
+        --changed: #f76707;
+        --error: #d6336c;
+        --error-text: #a81e4e;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --paper: #12142a;
+          --ink: #eceefa;
+          --muted: #9aa0c3;
+          --line: #2a2e52;
+          --queued: #2f3460;
+          --same: #5e668f;
+          --active: #8197ff;
+          --changed: #ff922b;
+          --error: #f06595;
+          --error-text: #ff8fb3;
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--paper);
+        color: var(--ink);
+        font-family: 'Avenir Next', Avenir, 'Segoe UI', system-ui, sans-serif;
+        font-size: 1rem;
+        line-height: 1.45;
+        font-variant-numeric: tabular-nums;
+      }
+
+      main {
+        max-width: 40rem;
         margin: 0 auto;
-        font-weight: bold;
-        font-family: Arial, Helvetica, sans-serif;
-        font-size: 14px;
-        background-color: #ccc;
-        color: #555;
-        padding: 15px;
-        margin-bottom: 8px;
+        padding: 2rem 1.25rem 4rem;
       }
 
-      .check.wait {
-        color: yellow;
+      .top {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 1rem;
+        color: var(--muted);
+        font-size: 0.875rem;
       }
 
-      .check.same {
-        color: green;
+      .top p {
+        margin: 0;
       }
 
-      .check.change {
-        color: red;
+      button,
+      .link {
+        font: inherit;
+        font-weight: 600;
+        color: var(--ink);
+        background: none;
+        border: 1.5px solid var(--ink);
+        border-radius: 999px;
+        padding: 0.3rem 0.9rem;
+        text-decoration: none;
+        cursor: pointer;
+      }
+
+      button:hover,
+      .link:hover {
+        background: var(--ink);
+        color: var(--paper);
+      }
+
+      :focus-visible {
+        outline: 3px solid var(--active);
+        outline-offset: 2px;
+      }
+
+      h1 {
+        margin: 1.75rem 0 0;
+        font-size: clamp(1.75rem, 6vw, 2.5rem);
+        font-weight: 600;
+        line-height: 1.1;
+        letter-spacing: -0.01em;
+      }
+
+      .summary {
+        margin: 0.4rem 0 0;
+        min-height: 1.45em;
+        color: var(--muted);
+      }
+
+      /* One mark per playlist: the whole run at a glance. */
+      .strip {
+        display: flex;
+        gap: 2px;
+        height: 2rem;
+        margin: 1.25rem 0 2.25rem;
+        padding: 0;
+        list-style: none;
+      }
+
+      .strip li {
+        flex: 1;
+        min-width: 1px;
+        border-radius: 1px;
+        background: var(--queued);
+      }
+
+      .strip li[data-status='same'] {
+        background: var(--same);
+      }
+
+      .strip li[data-status='changed'] {
+        background: var(--changed);
+      }
+
+      .strip li[data-status='error'] {
+        background: var(--error);
+      }
+
+      .strip li[data-status='checking'],
+      .strip li[data-status='reordering'] {
+        background: var(--active);
+      }
+
+      @keyframes pulse {
+        to {
+          opacity: 0.35;
+        }
+      }
+
+      section {
+        margin-top: 1.75rem;
+      }
+
+      h2 {
+        display: flex;
+        gap: 0.5rem;
+        margin: 0 0 0.25rem;
+        font-size: 0.875rem;
+        font-weight: 600;
+        color: var(--muted);
+      }
+
+      h2 span {
+        font-weight: 400;
+      }
+
+      .rows {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .row {
+        display: grid;
+        grid-template-columns: 0.375rem minmax(0, 1fr) auto;
+        column-gap: 0.75rem;
+        align-items: baseline;
+        padding: 0.55rem 0;
+        border-top: 1px solid var(--line);
+      }
+
+      .mark {
+        align-self: stretch;
+        border-radius: 1px;
+        background: var(--queued);
+      }
+
+      .row[data-status='same'] .mark {
+        background: var(--same);
+      }
+
+      .row[data-status='changed'] .mark {
+        background: var(--changed);
+      }
+
+      .row[data-status='error'] .mark {
+        background: var(--error);
+      }
+
+      .row[data-status='checking'] .mark,
+      .row[data-status='reordering'] .mark {
+        background: var(--active);
+      }
+
+      .name {
+        overflow-wrap: anywhere;
+      }
+
+      .count {
+        margin-left: 0.4rem;
+        color: var(--muted);
+        font-size: 0.875rem;
+        white-space: nowrap;
+      }
+
+      .state {
+        color: var(--muted);
+        font-size: 0.875rem;
+        text-align: right;
+      }
+
+      .row[data-status='changed'] .name,
+      .row[data-status='changed'] .state {
+        font-weight: 600;
+        color: var(--ink);
+      }
+
+      .row[data-status='error'] .state {
+        color: var(--error-text);
+      }
+
+      .row[data-status='same'] .name {
+        color: var(--muted);
+      }
+
+      .meter {
+        grid-column: 2 / -1;
+        height: 3px;
+        margin-top: 0.4rem;
+        background: var(--line);
+      }
+
+      .meter span {
+        display: block;
+        height: 100%;
+        width: 0;
+        background: var(--active);
+      }
+
+      @media (max-width: 30rem) {
+        .row {
+          grid-template-columns: 0.375rem minmax(0, 1fr);
+        }
+
+        .state {
+          grid-column: 2;
+          text-align: left;
+        }
+      }
+
+      @media (prefers-reduced-motion: no-preference) {
+        .strip li {
+          transition: background-color 0.3s;
+        }
+
+        .strip li[data-status='checking'],
+        .strip li[data-status='reordering'] {
+          animation: pulse 1.1s ease-in-out infinite alternate;
+        }
+
+        .meter span {
+          transition: width 0.4s;
+        }
       }
     </style>
   </head>
 
   <body>
-    <div id="playlists">
-      <div data-id="liked">
-        Músicas Curtidas
-        <div class="check">Na fila</div>
+    <main>
+      <div class="top">
+        <p>Spotify Ordering</p>
+        <button id="again" type="button" hidden>Rodar de novo</button>
+        <a id="login" class="link" href="/" hidden>Entrar com o Spotify</a>
       </div>
-    </div>
+
+      <h1 id="headline">Conectando</h1>
+      <p id="summary" class="summary"></p>
+      <ul id="strip" class="strip" aria-hidden="true"></ul>
+
+      <div id="groups"></div>
+    </main>
 
     <script type="text/javascript">
-      const playlistsDiv = document.getElementById('playlists')
+      const GROUPS = [
+        { key: 'active', title: 'Em andamento', statuses: ['checking', 'reordering'] },
+        { key: 'changed', title: 'Alteradas', statuses: ['changed'] },
+        { key: 'error', title: 'Com erro', statuses: ['error'] },
+        { key: 'queued', title: 'Na fila', statuses: ['queued'] },
+        { key: 'same', title: 'Sem alteração', statuses: ['same'] },
+      ]
+      const FINISHED = ['same', 'changed', 'error']
+      const LIKED = 'liked'
 
-      let currentJobWS = null
-      let pollInterval = null
+      const headline = document.getElementById('headline')
+      const summary = document.getElementById('summary')
+      const strip = document.getElementById('strip')
+      const againButton = document.getElementById('again')
+      const loginLink = document.getElementById('login')
 
-      async function processPlaylists(playlists) {
-        for (const playlist of playlists) {
-          const item = playlistsDiv.querySelector(`[data-id='${playlist.id}']`)
-          const response = await fetch(`/process${location.search}`, {
-            method: 'POST',
-            body: JSON.stringify(playlist),
-            headers: new Headers({ Accept: 'application/json', 'Content-Type': 'application/json' }),
-          })
+      const rows = new Map()
+      const marks = new Map()
+      const sections = new Map()
 
-          const data = await response.json()
-          const checkItem = document.createElement('div')
-          checkItem.classList.add('check')
+      let run = null
+      let socket = null
+      let pollTimer = null
+      let clockTimer = null
 
-          if (data.error) {
-            checkItem.classList.add('change')
-            checkItem.innerHTML = 'Erro na aplicação'
-            item.appendChild(checkItem)
-          } else if (data.result === 'same') {
-            checkItem.classList.add('same')
-            checkItem.innerHTML = 'Nada foi alterado'
-            item.appendChild(checkItem)
-          } else {
-            checkItem.classList.add('change')
-            checkItem.innerHTML = `${data.tracks} Músicas reordenadas`
-            item.appendChild(checkItem)
+      for (const group of GROUPS) {
+        const section = document.createElement('section')
+        const title = document.createElement('h2')
+        const count = document.createElement('span')
+        const list = document.createElement('ul')
+        title.append(group.title, count)
+        list.className = 'rows'
+        section.append(title, list)
+        section.hidden = true
+        document.getElementById('groups').append(section)
+        sections.set(group.key, { section, count, list })
+      }
+
+      const plural = (amount, one, many) => `${amount} ${amount === 1 ? one : many}`
+
+      function elapsed() {
+        const seconds = Math.round(((run.endedAt ?? Date.now()) - run.startedAt) / 1000)
+        if (seconds < 60) return `${seconds} s`
+        return `${Math.floor(seconds / 60)} min ${String(seconds % 60).padStart(2, '0')} s`
+      }
+
+      function describeState(item) {
+        const { status, progress, moved } = item
+        const liked = item.id === LIKED
+
+        if (status === 'queued') return 'Na fila'
+        if (status === 'same') return 'Sem alteração'
+        if (status === 'error') return item.message || 'Erro'
+        if (status === 'changed') {
+          return liked
+            ? plural(moved, 'música salva de novo', 'músicas salvas de novo')
+            : plural(moved, 'movimento', 'movimentos')
+        }
+        if (status === 'checking') return progress ? `Lendo ${progress.current} de ${progress.total}` : 'Conferindo'
+        const verb = liked ? 'Salvando de novo' : 'Movendo'
+        return progress ? `${verb} ${progress.current} de ${progress.total}` : verb
+      }
+
+      function createRow() {
+        const row = document.createElement('li')
+        const mark = document.createElement('span')
+        const title = document.createElement('span')
+        const name = document.createElement('span')
+        const count = document.createElement('span')
+        const state = document.createElement('span')
+        const meter = document.createElement('span')
+        const fill = document.createElement('span')
+
+        row.className = 'row'
+        mark.className = 'mark'
+        name.className = 'name'
+        count.className = 'count'
+        state.className = 'state'
+        meter.className = 'meter'
+
+        title.append(name, count)
+        meter.append(fill)
+        row.append(mark, title, state, meter)
+        return { row, name, count, state, meter, fill }
+      }
+
+      function updateRow(item) {
+        const parts = rows.get(item.id) ?? createRow()
+        rows.set(item.id, parts)
+
+        parts.row.dataset.status = item.status
+        parts.name.textContent = item.name
+        parts.count.textContent = item.total === undefined ? '' : plural(item.total, 'música', 'músicas')
+        parts.state.textContent = describeState(item)
+
+        const { progress } = item
+        parts.meter.hidden = !progress || FINISHED.includes(item.status)
+        if (progress) parts.fill.style.width = `${progress.total ? (progress.current / progress.total) * 100 : 0}%`
+        return parts.row
+      }
+
+      function render() {
+        const counts = Object.fromEntries(GROUPS.map((group) => [group.key, 0]))
+        const lastPlaced = {}
+
+        // Walk backwards so each row can be put right before the next row of its group, moving only what changed.
+        for (const item of [...run.items].reverse()) {
+          const group = GROUPS.find((candidate) => candidate.statuses.includes(item.status))
+          const { list } = sections.get(group.key)
+          const row = updateRow(item)
+          const next = lastPlaced[group.key] ?? null
+
+          if (row.parentElement !== list || row.nextElementSibling !== next) list.insertBefore(row, next)
+          lastPlaced[group.key] = row
+          counts[group.key]++
+        }
+
+        for (const group of GROUPS) {
+          const { section, count } = sections.get(group.key)
+          section.hidden = counts[group.key] === 0
+          count.textContent = counts[group.key]
+        }
+
+        for (const item of run.items) {
+          let mark = marks.get(item.id)
+          if (!mark) {
+            mark = document.createElement('li')
+            marks.set(item.id, mark)
+            strip.append(mark)
           }
+          mark.dataset.status = item.status
+          mark.title = item.name
+        }
+
+        renderSummary(counts)
+      }
+
+      function renderSummary(counts) {
+        const done = counts.changed + counts.same + counts.error
+        const running = run.status === 'running'
+
+        if (running) {
+          headline.textContent = `Conferindo ${done} de ${run.items.length}`
+        } else if (counts.error > 0) {
+          headline.textContent = `Terminou com ${plural(counts.error, 'erro', 'erros')}`
+        } else if (counts.changed > 0) {
+          headline.textContent = plural(counts.changed, 'lista reordenada', 'listas reordenadas')
+        } else {
+          headline.textContent = 'Tudo em ordem'
+        }
+
+        const parts = [plural(counts.changed, 'alterada', 'alteradas'), `${counts.same} sem alteração`]
+        if (counts.error > 0) parts.push(`${counts.error} com erro`)
+        summary.textContent = `${parts.join(', ')}, em ${elapsed()}`
+
+        againButton.hidden = running
+        if (!running) stopWatching()
+      }
+
+      function reset() {
+        run = null
+        for (const { row } of rows.values()) row.remove()
+        for (const mark of marks.values()) mark.remove()
+        rows.clear()
+        marks.clear()
+        for (const { section } of sections.values()) section.hidden = true
+      }
+
+      function fail(message) {
+        stopWatching()
+        headline.textContent = message
+        summary.textContent = ''
+        againButton.hidden = true
+        loginLink.hidden = false
+      }
+
+      function stopWatching() {
+        clearInterval(pollTimer)
+        clearInterval(clockTimer)
+        pollTimer = null
+        clockTimer = null
+        if (socket) {
+          socket.onclose = null
+          socket.close()
+          socket = null
         }
       }
 
-      function updateLikedStatus(className, message) {
-        const statusItem = playlistsDiv.querySelector("[data-id='liked'] .check")
-        statusItem.className = 'check'
-        if (className) {
-          statusItem.classList.add(className)
-        }
-        statusItem.innerHTML = message
+      function applyState(nextRun) {
+        run = nextRun
+        render()
       }
 
-      function connectWebSocket(jobId) {
-        console.log(`Connecting WebSocket for job ${jobId}`)
-
-        if (currentJobWS) {
-          currentJobWS.close()
-        }
-
-        if (pollInterval) {
-          clearInterval(pollInterval)
-          pollInterval = null
-        }
-
-        const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
-        const wsUrl = `${protocol}//${location.host}/ws/${jobId}`
-
-        try {
-          currentJobWS = new WebSocket(wsUrl)
-
-          currentJobWS.onopen = () => {
-            console.log('WebSocket connected')
-          }
-
-          currentJobWS.onmessage = event => {
-            try {
-              const message = JSON.parse(event.data)
-              console.log('WS message:', message)
-
-              switch (message.type) {
-                case 'status':
-                case 'progress':
-                  const progress = message.data.progress || message.data
-                  if (progress && progress.message) {
-                    const percentText = progress.percentage ? ` (${progress.percentage}%)` : ''
-                    updateLikedStatus('wait', `${progress.message}${percentText}`)
-                  }
-                  break
-
-                case 'complete':
-                  const result = message.data
-                  if (result.success) {
-                    if (result.tracksChanged > 0) {
-                      updateLikedStatus('change', `${result.tracksChanged} Músicas recurtidas`)
-                    } else {
-                      updateLikedStatus('same', 'Nada foi alterado')
-                    }
-                  } else {
-                    updateLikedStatus('change', result.message || 'Erro ao processar')
-                  }
-                  currentJobWS.close()
-                  break
-
-                case 'error':
-                  updateLikedStatus('change', 'Erro na aplicação')
-                  currentJobWS.close()
-                  break
-              }
-            } catch (err) {
-              console.error('Failed to parse WS message:', err)
-            }
-          }
-
-          currentJobWS.onerror = error => {
-            console.error('WebSocket error:', error)
-            updateLikedStatus('change', 'Erro de conexão')
-            startPolling(jobId)
-          }
-
-          currentJobWS.onclose = () => {
-            console.log('WebSocket closed')
-            currentJobWS = null
-          }
-        } catch (err) {
-          console.error('Failed to create WebSocket:', err)
-          startPolling(jobId)
-        }
+      function applyItem(item) {
+        const index = run.items.findIndex((entry) => entry.id === item.id)
+        if (index < 0) return
+        run.items[index] = item
+        render()
       }
 
-      function startPolling(jobId) {
-        console.log(`Starting polling for job ${jobId}`)
-
-        pollInterval = setInterval(async () => {
+      // If the live connection drops (a tunnel hiccup, a sleeping laptop), keep the page current by asking.
+      function poll(runId) {
+        if (pollTimer) return
+        pollTimer = setInterval(async () => {
           try {
-            const response = await fetch(`/jobs/${jobId}/status`)
-            const job = await response.json()
-
-            if (job.error) {
-              console.error('Job not found, stopping poll')
-              clearInterval(pollInterval)
-              updateLikedStatus('change', 'Job não encontrado')
-              return
-            }
-
-            if (job.status === 'running' || job.status === 'pending') {
-              const percentText = job.progress.percentage ? ` (${job.progress.percentage}%)` : ''
-              updateLikedStatus('wait', `${job.progress.message}${percentText}`)
-            } else if (job.status === 'completed') {
-              clearInterval(pollInterval)
-              if (job.result.success) {
-                if (job.result.tracksChanged > 0) {
-                  updateLikedStatus('change', `${job.result.tracksChanged} Músicas recurtidas`)
-                } else {
-                  updateLikedStatus('same', 'Nada foi alterado')
-                }
-              } else {
-                updateLikedStatus('change', job.result.message || 'Erro ao processar')
-              }
-            } else if (job.status === 'failed') {
-              clearInterval(pollInterval)
-              updateLikedStatus('change', 'Erro na aplicação')
-            }
-          } catch (err) {
-            console.error('Polling error:', err)
+            const response = await fetch(`/runs/${runId}`)
+            const data = await response.json()
+            if (data.error) fail(data.message)
+            else applyState(data)
+          } catch (error) {
+            console.error('Falha ao consultar a execução:', error)
           }
         }, 2000)
       }
 
-      async function processLiked() {
-        updateLikedStatus('wait', 'Iniciando...')
+      function watch(runId) {
+        const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
+        socket = new WebSocket(`${protocol}//${location.host}/ws/${runId}`)
+
+        socket.onmessage = (event) => {
+          const message = JSON.parse(event.data)
+          if (message.type === 'state') applyState(message.run)
+          else if (message.type === 'item' && run) applyItem(message.item)
+          else if (message.type === 'error') fail(message.message)
+        }
+        socket.onclose = () => {
+          socket = null
+          if (!run || run.status === 'running') poll(runId)
+        }
+
+        clockTimer = setInterval(() => {
+          if (run?.status === 'running') render()
+        }, 1000)
+      }
+
+      async function start() {
+        stopWatching()
+        reset()
+        headline.textContent = 'Conectando'
+        summary.textContent = ''
+        againButton.hidden = true
+        loginLink.hidden = true
+
+        if (!new URLSearchParams(location.search).has('token')) {
+          fail('Entre com o Spotify para começar')
+          return
+        }
 
         try {
-          const response = await fetch(`/liked${location.search}`, {
-            method: 'POST',
-            headers: new Headers({ Accept: 'application/json', 'Content-Type': 'application/json' }),
-          })
-
+          const response = await fetch(`/run${location.search}`, { method: 'POST' })
           const data = await response.json()
-
-          if (data.error) {
-            updateLikedStatus('change', 'Erro ao iniciar')
-            return
-          }
-
-          connectWebSocket(data.jobId)
-        } catch (err) {
-          console.error('Failed to start liked processing:', err)
-          updateLikedStatus('change', 'Erro de rede')
+          if (data.error) fail(data.message)
+          else watch(data.runId)
+        } catch (error) {
+          console.error('Falha ao iniciar:', error)
+          fail('Não foi possível falar com o servidor')
         }
       }
 
-      fetch('/playlists')
-        .then(resp => resp.json())
-        .then(playlistObject => {
-          let playlists = []
-
-          for (const [id, data] of Object.entries(playlistObject)) {
-            const item = document.createElement('div')
-            item.dataset.id = id
-            item.innerHTML = `${data.name} (${data.lastTotal})`
-            playlistsDiv.appendChild(item)
-            playlists.push({ id, ...data })
-          }
-
-          return processPlaylists(playlists)
-        })
-        .then(processLiked)
-        .catch(err => {
-          console.log(err)
-          alert(err.message)
-        })
-
-      window.addEventListener('beforeunload', () => {
-        if (currentJobWS) {
-          currentJobWS.close()
-        }
-        if (pollInterval) {
-          clearInterval(pollInterval)
-        }
-      })
+      againButton.addEventListener('click', start)
+      window.addEventListener('beforeunload', stopWatching)
+      start()
     </script>
   </body>
 </html>
